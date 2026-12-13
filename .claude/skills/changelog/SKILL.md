@@ -1,113 +1,68 @@
 ---
 name: changelog
-description: "Prepare a new changelog release entry before merging a branch to master. Reads commits since master, infers the version bump (major/minor/patch) from commit content, updates CHANGELOG.md and the version in pyproject.toml, then creates a final changelog commit. USE FOR: release, changelog, version bump, bump version, new release, prepare release, merge to master. DO NOT USE FOR: creating feature branches, running tests, or deploying."
+description: "Prepare a new changelog release entry on a feature branch. Reads commits since master, infers the version bump (major/minor/patch), updates CHANGELOG.md and the VERSION file, then commits and pushes. USE FOR: release, changelog, version bump, bump version, new release, prepare release. DO NOT USE FOR: creating feature branches, running tests or merging."
+allowed-tools: Bash(git *) Bash(grep *) Bash(date *) Bash(bash scripts/check-changelog.sh) Read Edit Write
 ---
 
-# Changelog Release Skill
+Write one release entry in `CHANGELOG.md` and set `VERSION` to match. `<base>` is `master` (the `pr` skill passes
+`origin/master`). The `commit` skill's git limits and anomalies apply.
 
-Prepare a changelog release entry for the current branch before merging to master.
+## 1. Preconditions
 
-## Workflow
+On `<base>`: stop. `git log <base>..HEAD --oneline` empty: stop, nothing to release.
 
-### Step 1 – Discover commits since master
+## 2. The net change
 
-**Important:** All git commands must run from the root of the repository where this skill is installed. If the current working directory is a different repo, switch to the correct one before proceeding.
+From `git log <base>..HEAD --pretty=format:"%s%n%b"` and the diff, keep only what changes `<base>`. Leave out:
 
-Run the following to get all commits on this branch not yet on master:
+- a fix to something this branch itself introduced, and the mistake it fixes;
+- anything added and reverted within the branch;
+- this skill's own earlier `chore: bump version ...` commits;
+- changelog, version and docs-only commits.
 
-```bash
-git log master..HEAD --oneline
-```
+## 3. The version
 
-If the output is empty, stop and tell the user there are no commits ahead of master — nothing to release.
+The bump, from the net change (SemVer 2.0.0; when in doubt, patch):
 
-### Step 2 – Infer the version bump type
-
-Read the full diff and commit messages carefully:
-
-```bash
-git log master..HEAD --pretty=format:"%s%n%b"
-```
-
-**First, filter out intra-branch noise.** Before deciding the bump type or drafting bullets, identify commits that have no net effect on master:
-
-- A commit that fixes a mistake introduced by an earlier commit *on this same branch* (e.g. "fix path added in previous commit", "add missing import forgotten earlier", "fix CI variable introduced in this branch"). Both the original mistake and its fix cancel out — omit both from the changelog and do not let them influence the bump type.
-- A feature that was added and then fully reverted within the branch — omit both.
-- Use the commit message wording and the diff context to judge: if a `fix:` commit's diff only touches code that didn't exist on master before this branch, it is intra-branch noise.
-
-Only the **net changes** relative to master determine the bump type and the changelog content.
-
-Apply these rules to decide the bump type:
-
-| Signal in commits | Bump |
+| Net change | Bump |
 |---|---|
-| Breaking change, API removal, major refactor that changes public interface | **major** |
-| New feature, new public function/class/command, new pipeline, new entity | **minor** |
-| Bug fix, documentation, refactor with no new features, dependency update | **patch** |
+| Someone's setup stops working as it is: a renamed or removed variable in `.env` or `docker-compose.yml`, a changed port or volume, a game build that old clients cannot join | major |
+| Something new to use: a setting, a script mode, a feature of the page | minor |
+| Fix, docs, refactor, a base image or action update | patch |
 
-When in doubt, default to **patch**.
+Apply it to **`<base>`'s** version (`git show <base>:VERSION`; when `<base>` has no `VERSION` yet, the branch is the
+first release and the version is the one already in the file), never the working tree's.
 
-### Step 3 – Read the current version
+Whether this skill already ran on the branch: if the top `## [` entry of `CHANGELOG.md` is not in `<base>`'s, it did,
+and that entry is **replaced in place**, sized on all the net change. Never stack a second.
 
-Read `pyproject.toml` and extract the current `version = "X.Y.Z"` line.
+## 4. CHANGELOG.md
 
-Compute the new version by applying the bump from Step 2:
-- **major**: increment X, reset Y and Z to 0
-- **minor**: increment Y, reset Z to 0
-- **patch**: increment Z
-
-### Step 4 – Draft and apply the changelog entry
-
-The changelog follows two standards:
-- **[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)** — entry structure, section names, and writing style
-- **[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)** — version bump rules
-
-Read the existing `CHANGELOG.md` to match the established writing style.
-
-Draft the new entry based on the **net changes** identified in Step 2. Rules:
-- Only include sections (`### Added`, `### Changed`, `### Fixed`, `### Removed`) that have at least one bullet.
-- Write bullets in the same terse style as existing entries — no fluff, no "this commit", no author names.
-- Do not mention internal implementation details unless they are user-visible.
-- Omit any changelog, version bump, or docs-only commits from the bullet list.
-- Omit intra-branch noise identified in Step 2 — these have no impact on master and do not belong in the changelog.
-
-Proceed directly to updating the files and creating the commit — do not ask for confirmation first.
-
-### Step 5 – Update CHANGELOG.md
-
-Insert the new entry directly after the `# Changelog` header block (after the preamble lines that end before the first `## [` entry). The new entry format is:
+Keep a Changelog 1.1.0, in the file's existing terse style. Insert after the preamble (or replace, per step 3):
 
 ```markdown
-## [X.Y.Z]
+## [X.Y.Z] - YYYY-MM-DD
 
 ### Added
 
 - ...
-
-### Fixed
-
-- ...
 ```
 
-### Step 6 – Update version in pyproject.toml
+Only sections with bullets (`Added`, `Changed`, `Fixed`, `Removed`). Each bullet says the effect for whoever runs or
+plays the game, not the mechanics; every net change that affects behaviour belongs, internal fixes included. A change
+that breaks an existing setup says what to do about it.
 
-Replace the `version = "OLD"` line with `version = "NEW"`.
+## 5. Version, commit, push
 
-Verify the edit looks correct before committing.
-
-### Step 7 – Create the changelog commit
-
-Stage only the two changed files and create the commit:
+Write `X.Y.Z` (one line) to `VERSION`, then:
 
 ```bash
-git add CHANGELOG.md pyproject.toml
+bash scripts/check-changelog.sh     # what CI checks: VERSION and the top entry agree
+git add CHANGELOG.md VERSION
 git commit -m "chore: bump version to X.Y.Z and update CHANGELOG"
 ```
 
-Do not push. Tell the user the commit was created, show the changelog entry that was written, and confirm the branch is ready to merge.
+A re-run makes a new commit that supersedes the old one; never amend. Push as the `commit` skill does; run from the
+`pr` skill, leave the push to it.
 
-## Error handling
-
-- If `pyproject.toml` is not found, tell the user and stop.
-- If `CHANGELOG.md` is not found, offer to create it with a standard header before proceeding.
-- Never amend existing commits — always create a new one.
+Report the entry that was written.

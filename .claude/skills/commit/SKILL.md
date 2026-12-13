@@ -1,53 +1,76 @@
 ---
 name: commit
-description: Stage and commit all changes using the project's commit style. Trigger when the user says "commit", "make a commit", "commit the changes", "save the changes", "git commit", or any similar phrasing asking to record current work into git history.
-allowed-tools: Bash(git status) Bash(git diff) Bash(git add *) Bash(git commit *) AskUserQuestion
+description: Stage and commit all changes using the project's commit style, then push the feature branch; stops only for an anomaly (see Anomalies). Trigger when the user says "commit", "make a commit", "commit the changes", "save the changes", "git commit", "commit and push", or any similar phrasing asking to record current work into git history.
+allowed-tools: Bash(git status) Bash(git diff) Bash(git branch *) Bash(git checkout *) Bash(git add *) Bash(git commit *) Bash(git push *) Bash(git rev-parse *) Bash(git log *) Bash(git fetch *) Bash(gh pr list *) AskUserQuestion
 ---
 
-Stage and commit all changes. Follow these rules strictly:
+Commit all changes in focused commits and push the feature branch. `<base>` is `master`.
 
-## Format rules
+This file is the one source of two things the other skills refer to: the **git limits** and the **anomalies**.
 
-Every commit is a **one-liner**:
-```
-feat: ABC added to XYZ
-fix: typo corrected in config
-```
+## Git limits
 
-Valid types: `feat`, `fix`, `chore`, `docs`, `refactor` (logic restructure), `style` (cosmetic only), `test`.
+Never push to `<base>` or from a branch that tracks it, never force-push (bar the `pr` skill's `--force-with-lease`
+right after its rebase), never skip hooks (`--no-verify`), never amend a pushed commit, never add a `Co-Authored-By`
+line. Merging a pull request is the owner's.
 
-Never write "Co-Authored-By" lines.
+## 1. Read the change
 
-## Splitting into multiple commits
+`git status` and `git diff`.
 
-**Prefer multiple focused commits over one large commit.** When changes span logically distinct concerns — different features, different layers (backend vs frontend), different bug fixes — split them into separate commits, each staged and committed independently.
+## 2. Be on a feature branch
 
-Ask yourself: *can these changes be described by more than one clear sentence?* If yes, split.
+A branch is a batch, not a task (CLAUDE.md, "Conventions"): on a feature branch, new work goes on it, another task
+included. A branch of its own, from `<base>`, only for work that must ship apart from the batch (an urgent fix).
 
-Examples of good splits:
-- Backend API change → one commit; frontend consuming it → another
-- Two unrelated bug fixes → two commits
-- New feature + unrelated chore → two commits
+On `<base>`:
 
-Only bundle everything into one commit if the changes are truly inseparable (e.g. a rename that touches 20 files, or a single atomic feature with tightly coupled frontend/backend).
+1. The issue number: from the conversation, else ask with `AskUserQuestion` (offer `NO-ISSUE`; a number comes
+   through "Other").
+2. `git checkout -b <issue-or-NO-ISSUE>/<short-kebab-description> --no-track`. `--no-track` keeps it from tracking
+   `<base>`'s upstream, which would send a plain `git push` to `<base>`.
+3. `git branch --show-current` must now print the new branch. If it still says `<base>`, stop.
 
-## Steps
+## 3. Plan the commits
 
-1. Run `git status` and `git diff` to understand what changed.
-2. Group the changes into logical commits — aim for 2–4 focused commits rather than one large one.
-3. Present the planned commits as a numbered list, then use the `AskUserQuestion` tool to ask for confirmation with two options: **Confirm** and **Cancel**. Do not proceed until the user selects an option.
-   Example list before the question:
-   ```
-   1. feat: rotation detection and resolve-rotation endpoint — analyze.py, curate.py, state.py
-   2. feat: rotation UI with cache-busting — Curate.tsx, api.ts
-   3. fix: DD/MM/YYYY date format — StandardizeCards.tsx
-   ```
-4. If the user selects **Confirm**, for each group: stage only those files with `git add <files>`, then commit. If they select **Cancel**, stop.
-5. Commit using a HEREDOC so formatting is preserved:
+Split by concern (the server and the client, two unrelated fixes, a feature and a chore): 2–4 commits is usual, one
+only when the change is inseparable. Each message is one line, `<type>: <what>`, with `type` one of `feat`, `fix`,
+`chore`, `docs`, `refactor`, `style`, `test`, and ending ` (#<N>)` when it is work for issue N: that is how the `pr`
+skill finds every issue a batch resolves. Print the plan as a numbered list with the files of each, then go on.
+
+## 4. Commit
+
+Check once more that the branch is not `<base>`. For each commit: `git add <its files>`, then
 
 ```bash
 git commit -m "$(cat <<'EOF'
-<message here>
+<message>
 EOF
 )"
 ```
+
+## 5. Push
+
+Check the upstream does not track `<base>` (`git rev-parse --abbrev-ref --symbolic-full-name @{u}`; none is fine).
+Then `gh pr list --head <branch> --state open --json number`:
+
+- **No open pull request:** push (`git push -u origin <branch>` the first time, `git push` after). It runs no CI.
+- **An open one:** each push runs CI again, and CI builds both images and starts the game. Push only once the `pr`
+  skill's local gate has passed at this `HEAD`; until then the commits stay local, and say so.
+
+The pre-push hooks run `shellcheck`, the compose validation and `no-push-to-master`. Report what was pushed, or kept
+local, in one line.
+
+## Anomalies
+
+Stop and tell the owner, without working around it:
+
+- **Before committing:** on `<base>` with no issue number; detached HEAD; a merge, rebase or cherry-pick in progress;
+  something that looks like a secret (`.env`, a password in `docker-compose.yml`), or a large or binary file nobody
+  asked for (a game binary or `soldat.smod` is downloaded at build time, never committed); changes that belong to work
+  that must ship apart.
+- **A hook fails:** fix it when the cause is plainly this change, in a new commit, at most twice; otherwise stop with
+  the output.
+- **The push fails** (non-fast-forward, behind or diverged, no `origin`, auth, the pull request already merged or
+  closed). Never answer with a force, a pull or a rebase.
+- **The tree is not clean after committing** for a reason you cannot explain.

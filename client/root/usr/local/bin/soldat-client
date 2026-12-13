@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Runs the OpenSoldat client inside the streamed desktop and joins the server.
+#
+# The game has no menu of its own (its launcher is a separate desktop app), so
+# this script is the launcher: it writes the player's settings, joins the
+# server, and joins again whenever the game exits or loses the server, on the
+# team the player was last on.
+#
+#   soldat-client              the launcher loop (what the session autostarts)
+#   soldat-client viewer-on    the stream server calls this when a browser connects
+#   soldat-client viewer-off   ...and this when the last browser disconnects
+#   soldat-client healthcheck  Docker's healthcheck: is the page being served
+set -uo pipefail
+
+GAME_DIR=/opt/soldat
+USER_DIR="${HOME:-/config}/soldat"
+SERVER_HOST="${SOLDAT_SERVER_HOST:-server}"
+SERVER_PORT="${SOLDAT_SERVER_PORT:-23073}"
+SERVER_PASSWORD="${SOLDAT_SERVER_PASSWORD:-}"
+SETTING_PATTERN='^(cl|r|ui|snd|font|demo)_[a-z0-9_]+='
+
+# The game renders every frame on the CPU, so it only runs while a browser is
+# watching. This file exists exactly while one is; only viewer-off removes it,
+# so a stale one can at worst leave the game running, never keep it from starting.
+VIEWER_FLAG=/tmp/soldat-viewer
+STOP_WHEN_UNWATCHED="${SOLDAT_STOP_WHEN_UNWATCHED:-true}"
+# Coming back to the page puts the player on the team they were last on,
+# without the team menu. "false" asks every time.
+REJOIN_TEAM="${SOLDAT_REJOIN_TEAM:-true}"
+TEAM_FILE="${USER_DIR}/last-team"
+PLAYER_NAME="${cl_player_name:-}"
+# A page reload disconnects and reconnects within a second or two; the game
+# survives that, and stops only once nobody has been watching this long.
+UNWATCHED_GRACE=15
+# The game needs a few seconds to load before it opens its connection.
+STARTUP_GRACE=25
+# How long the game may sit without a server connection before it is restarted.
+OFFLINE_LIMIT=12
+POLL=2
+
+# The session does not pass this script's output on to `docker compose logs`,
+# so what the launcher does is kept in a file in the volume, which the
+# svc-soldat-log service copies to the container's log (and keeps short).
+LOG_FILE="${USER_DIR}/logs/launcher.log"
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "${LOG_FILE}"; }
+
+case "${1:-}" in
+  viewer-on)
+    touch "${VIEWER_FLAG}"
+    exit 0
+    ;;
+  viewer-off)
+    rm -f "${VIEWER_FLAG}"
+    exit 0
+    ;;
+  healthcheck)
+    # 401 is the page asking for WEB_PASSWORD: just as alive as a 200.
+    code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/soldat-gate.js)"
+    [ "${code}" = "200" ] || [ "${code}" = "401" ]
+    exit $?
+    ;;
+esac
+
+mkdir -p "${USER_DIR}/configs" "${USER_DIR}/logs"
+
+# The game reads client.cfg after its command line, so settings have to live in
+# a config file to win. docker.cfg is executed last and is rebuilt every start
+# from the environment; the stock files before it stay editable in the volume.
+cat > "${USER_DIR}/configs/client.cfg" <<'EOF'
+unbindall
+
+exec graphics.cfg
+exec sound.cfg
+exec player.cfg
+exec controls.cfg
+exec bindings.cfg
+exec game.cfg
+exec docker.cfg
+EOF
+
+# The game cannot resize its window, so it is told the exact size of the
+# streamed screen instead of guessing it from a display that may still change.
+export r_screenwidth="${r_screenwidth:-${SELKIES_MANUAL_WIDTH:-1280}}"
+export r_screenheight="${r_screenheight:-${SELKIES_MANUAL_HEIGHT:-720}}"
+
+# Writes docker.cfg for the game about to start: every setting named in the
+# environment, then what the launcher itself needs. $1 is the team to join
+# straight away (1 alpha, 2 bravo, 3 charlie, 4 delta, 5 spectator), or 0 for
+# the game's team menu.
+write_settings() {
+  {
+    echo "// Generated from environment variables on every start. Do not edit:"
+    echo "// change docker-compose.yml or .env instead."
+    while IFS= read -r line; do
+      name="${line%%=*}"
+      value="${line#*=}"
+      [ -n "${value}" ] || continue
+      [ "${name}" != "cl_player_team" ] || continue
+      printf '"%s" "%s"\n' "${name}" "${value//\"/\"\"}"
+    done < <(env | grep -E "${SETTING_PATTERN}" | sort)
+    echo '"cl_player_team" "'"$1"'"'
+    # The game's console, written to logs/consolelog-*.txt once a second: it is
+    # where the launcher reads which team the player joined.
+    echo '"log_level" "1"'
+    echo '"log_filesupdate" "60"'
+  } > "${USER_DIR}/configs/docker.cfg"
+}
+
+# Reads the console logs the last game left behind for the team the player
+# ended on, keeps it for the next start, and removes the logs (the game starts
+# a new file every time it runs). A game that never got past the team menu
+# leaves the remembered team as it was.
+remember_team() {
+  local file team=""
+  for file in "${USER_DIR}"/logs/consolelog-*.txt; do
+    [ -f "${file}" ] || continue
+    if [ -n "${PLAYER_NAME}" ]; then
+      # Lines are "yy-mm-dd hh:mm:ss <text>". The whole text has to match, so a
+      # chat line quoting the sentence ("[Name] ...") is not taken for it.
+      team="$(awk -v name="${PLAYER_NAME}" '
+        {
+          text = substr($0, 19)
+          sub(/\r$/, "", text)
+          if (text == name " has joined alpha team") team = 1
+          else if (text == name " has joined bravo team") team = 2
+          else if (text == name " has joined charlie team") team = 3
+          else if (text == name " has joined delta team") team = 4
+          else if (text == name " has joined as spectator") team = 5
+        }
+        END { print team }
+      ' "${file}")"
+      [ -z "${team}" ] || echo "${team}" > "${TEAM_FILE}"
+    fi
+    rm -f "${file}"
+  done
+}
+
+# The team to join without asking: the one the player was last on, else the one
+# set as cl_player_team, else none (the team menu).
+team_to_join() {
+  local team=""
+  if [ "${REJOIN_TEAM}" = "true" ] && [ -f "${TEAM_FILE}" ]; then
+    team="$(tr -cd '0-9' < "${TEAM_FILE}")"
+  fi
+  case "${team:-${cl_player_team:-0}}" in
+    1|2|3|4|5) echo "${team:-${cl_player_team}}" ;;
+    *) echo 0 ;;
+  esac
+}
+
+team_name() {
+  case "$1" in
+    1) echo "alpha team" ;;
+    2) echo "bravo team" ;;
+    3) echo "charlie team" ;;
+    4) echo "delta team" ;;
+    5) echo "the spectators" ;;
+  esac
+}
+
+# The game only accepts an IP address, so resolve the compose service name.
+resolve_server() {
+  getent ahostsv4 "${SERVER_HOST}" | awk 'NR == 1 { print $1 }'
+}
+
+viewer_present() {
+  [ "${STOP_WHEN_UNWATCHED}" != "true" ] || [ -e "${VIEWER_FLAG}" ]
+}
+
+# The game holds one UDP socket, bound to every address, exactly while it is
+# connected to a server. After an idle kick or a lost connection it closes the
+# socket and waits on a "press ESC to quit" screen forever; nothing else in
+# this container opens such a socket, so its absence is the sign of that state.
+game_connected() {
+  grep -qsE '^ *[0-9]+: (0{8}|0{32}):' /proc/net/udp /proc/net/udp6
+}
+
+cd "${GAME_DIR}" || exit 1
+
+# Set when the game was dropped from the server while somebody had the page
+# open. That is nearly always the idle kick, so the next start waits at the
+# team menu instead of putting a soldier nobody is playing back on a team,
+# to be kicked again three minutes later for as long as the tab stays open.
+dropped=false
+
+while true; do
+  if ! viewer_present; then
+    log "Waiting for a browser to open the page"
+    until viewer_present; do sleep 1; done
+  fi
+
+  server_ip="$(resolve_server)"
+  if [ -z "${server_ip}" ]; then
+    log "Cannot resolve '${SERVER_HOST}' yet, retrying"
+    sleep 2
+    continue
+  fi
+
+  # Again here, for a game that was still running when the container stopped.
+  remember_team
+  if [ "${dropped}" = "true" ]; then
+    team=0
+    dropped=false
+  else
+    team="$(team_to_join)"
+  fi
+  write_settings "${team}"
+
+  if [ "${team}" -gt 0 ]; then
+    log "Joining ${SERVER_HOST} (${server_ip}:${SERVER_PORT}), back on $(team_name "${team}")"
+  else
+    log "Joining ${SERVER_HOST} (${server_ip}:${SERVER_PORT})"
+  fi
+  join_args=(-join "${server_ip}" "${SERVER_PORT}")
+  [ -n "${SERVER_PASSWORD}" ] && join_args+=("${SERVER_PASSWORD}")
+  ./opensoldat -fs_portable 0 -fs_userpath "${USER_DIR}" "${join_args[@]}" &
+  game_pid=$!
+  started=${SECONDS}
+  unwatched=0
+  offline=0
+
+  while kill -0 "${game_pid}" 2>/dev/null; do
+    sleep "${POLL}"
+
+    if viewer_present; then
+      unwatched=0
+    else
+      unwatched=$((unwatched + POLL))
+    fi
+    if [ "${unwatched}" -ge "${UNWATCHED_GRACE}" ]; then
+      log "Nobody is watching: leaving the server until a browser comes back"
+      kill "${game_pid}" 2>/dev/null
+      break
+    fi
+
+    if game_connected; then
+      offline=0
+    elif [ $((SECONDS - started)) -ge "${STARTUP_GRACE}" ]; then
+      offline=$((offline + POLL))
+    fi
+    if [ "${offline}" -ge "${OFFLINE_LIMIT}" ]; then
+      log "The game is no longer connected (idle kick or lost server): rejoining, at the team menu"
+      dropped=true
+      kill "${game_pid}" 2>/dev/null
+      break
+    fi
+  done
+
+  wait "${game_pid}" 2>/dev/null
+  log "Game exited with status $? after $((SECONDS - started))s"
+  remember_team
+
+  # A game that dies straight away usually means the server is not reachable
+  # yet; wait a little longer before trying again so the log stays readable.
+  if [ $((SECONDS - started)) -lt 10 ]; then
+    sleep 5
+  else
+    sleep 1
+  fi
+done
