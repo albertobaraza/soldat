@@ -1,0 +1,42 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: check-yaml
+        description: Validates YAML files for syntax errors.
+      - id: end-of-file-fixer
+        description: Ensures files end with a newline character.
+      - id: trailing-whitespace
+        description: Removes trailing whitespace from line endings.
+      - id: no-commit-to-branch
+        description: Prevents commits directly to protected branches (master).
+        args: ["--branch", "master"]
+  - repo: local
+    hooks:
+      - id: no-push-to-master
+        name: no push to master
+        description: Refuses a push whose destination is master, whatever branch it comes from; master is reached by merging a pull request.
+        entry: |-
+          bash -c 'test "${PRE_COMMIT_REMOTE_BRANCH:-}" != refs/heads/master || { echo "Pushing to master is blocked: push your branch and open a pull request."; exit 1; }'
+        language: system
+        always_run: true
+        fail_fast: true
+        pass_filenames: false
+        stages: [pre-push]
+      # Every shell file, not only the changed ones: a script sources nothing here, but the list is short and
+      # CI lints the same set (.github/workflows/ci.yml). Skipped with a note where shellcheck is not installed.
+      - id: shellcheck
+        name: shellcheck
+        entry: |-
+          bash -c 'command -v shellcheck >/dev/null || { echo "shellcheck is not installed: skipped here, CI runs it."; exit 0; }; shellcheck -x scripts/*.sh server/entrypoint.sh client/root/usr/local/bin/soldat-client client/root/defaults/autostart client/root/etc/s6-overlay/s6-rc.d/svc-soldat-log/run'
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]
+      - id: compose-config
+        name: docker-compose.yml is valid
+        entry: docker compose -f docker-compose.yml config --quiet
+        language: system
+        files: ^(docker-compose\.yml|\.env\.example)$
+        pass_filenames: false
+        stages: [pre-push]

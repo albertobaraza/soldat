@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+
+# Nothing here may write unless a job says so: only the release job below does.
+permissions:
+  contents: read
+
+# Two merges in a row must not race to create the same release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Publishes the two images of the version in the VERSION file to the GitHub Container Registry, then cuts
+  # the GitHub release vX.Y.Z with that version's CHANGELOG.md section as its notes. A push that does not
+  # bump the version finds its release already there and does nothing.
+  #
+  # The images are what `PREBUILT=true ./scripts/run.sh` starts: ghcr.io/<owner>/<repo>-server and -client,
+  # tagged X.Y.Z and latest. They carry the game, so a version stays runnable even if the OpenSoldat download
+  # the Dockerfile pins is one day replaced upstream. The images come first: a release is only cut once both
+  # are pushed, and a run that failed half way is simply run again.
+  #
+  # A package is private when it is first published, whatever the repository is: it is made public once, by
+  # hand, in its settings on GitHub (Package settings > Danger Zone > Change visibility). Until then pulling
+  # it needs `docker login ghcr.io`.
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check VERSION matches the changelog
+        run: bash scripts/check-changelog.sh
+
+      - name: Publish the images and create the release when the version has none yet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          TAG="v$VERSION"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping."
+            exit 0
+          fi
+
+          # The registry only takes lower-case names.
+          IMAGES="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in server client; do
+            # The source label is what ties the package to this repository on GitHub.
+            docker build --target "$target" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --tag "$IMAGES-$target:$VERSION" \
+              --tag "$IMAGES-$target:latest" \
+              .
+            docker push "$IMAGES-$target:$VERSION"
+            docker push "$IMAGES-$target:latest"
+            echo "Published $IMAGES-$target:$VERSION"
+          done
+
+          bash scripts/release-notes.sh > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest
+          echo "Released $TAG"

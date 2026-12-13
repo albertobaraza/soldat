@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the run for the previous commit pointless (the smoke job builds two
+# images): cancel it. The workflow only runs on pull requests, so the group is the pull request's number.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker-compose.yml config --quiet
+
+      # The scripts, and the four shell files that run inside the images.
+      - name: Shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck -x scripts/*.sh server/entrypoint.sh \
+            client/root/usr/local/bin/soldat-client client/root/defaults/autostart \
+            client/root/etc/s6-overlay/s6-rc.d/svc-soldat-log/run
+
+      # The release workflow publishes whatever VERSION says, with the changelog entry of that version as its
+      # notes, so the two must name the same release before a pull request can merge.
+      - name: Check VERSION matches the changelog
+        run: bash scripts/check-changelog.sh
+
+  # Builds both images and proves the game works with nobody at the keyboard: the server comes up, the page
+  # is served with its click-to-play gate, the client in its container joins the server on its own, and a
+  # headless Chrome (the runner's own; Node.js is there too) clicks the gate and joins a team with a key press.
+  smoke:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, start and check the server and the browser client
+        run: bash scripts/test.sh --play

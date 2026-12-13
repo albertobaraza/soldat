@@ -1,0 +1,39 @@
+version: 2
+
+# One weekly update PR for the three things that go stale here: the workflow actions, the Dockerfile's base
+# images (Debian, and the streaming base the browser client is built on) and the play check's browser driver
+# (scripts/play), major versions included. Security updates arrive separately, whenever GitHub publishes an
+# advisory.
+#
+# The game itself is not a dependency Dependabot can see: the Dockerfile pins the OpenSoldat build by URL and
+# checksum (OPENSOLDAT_URL, OPENSOLDAT_SHA256), bumped by hand.
+#
+# A single PR instead of one per ecosystem: a base-image bump is a change to what ships, so it wants a
+# changelog entry, and one entry a week is enough. The price is that one bad bump holds the rest back; split
+# it by hand or `@dependabot ignore` the offender.
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: weekly
+    # commit-message is only valid here, not on the updates below.
+    commit-message:
+      prefix: chore
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    multi-ecosystem-group: weekly
+    patterns:
+      - "*"
+
+  - package-ecosystem: docker
+    directory: /
+    multi-ecosystem-group: weekly
+    patterns:
+      - "*"
+
+  - package-ecosystem: npm
+    directory: /scripts/play
+    multi-ecosystem-group: weekly
+    patterns:
+      - "*"
