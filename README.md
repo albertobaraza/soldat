@@ -276,10 +276,10 @@ The config files in these volumes are written again on every start, so change se
 - [Selkies](https://github.com/selkies-project/selkies) and the
   [LinuxServer.io Selkies base image](https://github.com/linuxserver/docker-baseimage-selkies): the streaming.
 
-Each is downloaded at build time under its own licence; this repository contains none of them. The licences are
+Each is downloaded at build time under its own license; this repository contains none of them. The licenses are
 listed in [THIRD-PARTY.md](THIRD-PARTY.md), which is also copied into both images.
 
-## Licence
+## License
 
-The files of this repository are under the [MIT licence](LICENSE), the same as OpenSoldat. This is an unofficial
+The files of this repository are under the [MIT license](LICENSE), the same as OpenSoldat. This is an unofficial
 project, not affiliated with or endorsed by the OpenSoldat team or Transhuman Design.

@@ -54,17 +54,24 @@ jobs:
           # The registry only takes lower-case names.
           IMAGES="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Built and pushed by a BuildKit builder of its own, not by `docker push` from the runner's image
+          # store. The runner's Docker remembers which registry repository every layer it holds came from
+          # and asks the registry to reuse it from there; ghcr.io answered the first release's push with
+          # "denied" after one such layer ("Mounted from github/...", an image the runner ships with). A
+          # fresh builder knows no layers but the ones this build pulls.
+          docker buildx create --name release --driver docker-container --use
           for target in server client; do
-            # The source label is what ties the package to this repository on GitHub.
-            docker build --target "$target" \
+            # The source label is what ties the package to this repository on GitHub. No provenance
+            # attestation: it would turn the tag into an index of two manifests, for nothing a player needs.
+            docker buildx build --target "$target" \
+              --provenance=false \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.version=$VERSION" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --tag "$IMAGES-$target:$VERSION" \
               --tag "$IMAGES-$target:latest" \
+              --push \
               .
-            docker push "$IMAGES-$target:$VERSION"
-            docker push "$IMAGES-$target:latest"
             echo "Published $IMAGES-$target:$VERSION"
           done
 

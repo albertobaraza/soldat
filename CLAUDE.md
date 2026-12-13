@@ -58,7 +58,7 @@ mapslist.txt                the map rotation, mounted read-only into the server
 scripts/                    setup, run, test (smoke), changelog check, release notes
 scripts/play/               the browser side of the test: play-test.mjs, drive.mjs, their one npm dependency
 docs/                       the README's two screenshots
-THIRD-PARTY.md              the licences of what the images carry; copied into both images
+THIRD-PARTY.md              the licenses of what the images carry; copied into both images
 ```
 
 **Settings are environment variables with the game's own names.** Any variable named like an OpenSoldat setting is
