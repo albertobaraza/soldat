@@ -1,0 +1,5 @@
+# Lets `shellcheck -x` follow a `source` line (scripts/run.sh reads .env that way), with paths taken relative
+# to the script that names them or to the repo root.
+external-sources=true
+source-path=SCRIPTDIR
+source-path=SCRIPTDIR/..

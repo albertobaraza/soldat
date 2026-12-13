@@ -1,0 +1,10 @@
+{
+  "name": "soldat-play",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drives the game page in a headless browser: the play check of scripts/test.sh, and drive.mjs for looking at a change.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}
