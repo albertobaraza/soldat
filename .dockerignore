@@ -13,7 +13,7 @@ docs/
 data/
 uncommitted/
 *.md
-# The licences of what the images carry: copied into both.
+# The licenses of what the images carry: copied into both.
 !THIRD-PARTY.md
 mapslist.txt
 docker-compose.yml

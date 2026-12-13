@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional login for the page (`WEB_USER`, `WEB_PASSWORD`) and a choice of where it listens (`WEB_BIND`); it is
   reachable from this machine only unless that is changed.
 - Health checks on both containers, so `docker compose up --wait` returns when the game is ready.
-- A licence: the repository is under the MIT licence, the same as OpenSoldat.
+- A license: the repository is under the MIT license, the same as OpenSoldat.
 - `docker compose logs client` shows what the game client is doing: joining, waiting for a browser, rejoining.
 - `scripts/`: `setup.sh`, `run.sh` and `test.sh` (a smoke test of the whole stack, which also plays through a
   headless browser: it clicks the page and joins a team), with CI running the same test on every pull request.
