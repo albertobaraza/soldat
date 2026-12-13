@@ -1,1 +1,8 @@
 ctf_Ash
+ctf_Kampf
+ctf_Laos
+ctf_Maya
+ctf_Run
+ctf_Voland
+ctf_Viet
+ctf_Equinox

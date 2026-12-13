@@ -1,0 +1,17 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Copies the launcher's log to the container's log, so `docker compose logs client` tells what the game
+# client is doing (joining, waiting for a browser, rejoining). The launcher runs inside the desktop session,
+# whose output goes nowhere; the file it writes is the only place its lines exist.
+#
+# The file is trimmed here, before the launcher of this run writes its first line, and never while it is
+# being followed: replacing it later would print the old lines again.
+LOG=/config/soldat/logs/launcher.log
+
+install -d -o abc -g abc /config/soldat /config/soldat/logs
+if [ -f "${LOG}" ]; then
+  tail -n 500 "${LOG}" > "${LOG}.tmp" && mv "${LOG}.tmp" "${LOG}"
+fi
+touch "${LOG}"
+chown abc:abc "${LOG}"
+exec s6-setuidgid abc tail -n 0 -F "${LOG}" 2>/dev/null

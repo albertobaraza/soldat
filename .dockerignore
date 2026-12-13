@@ -1,0 +1,22 @@
+# The images are built from two folders only: server/ (the entrypoint) and client/ (the files laid over the
+# streaming base image). Everything else stays out of the build context, so a change to the docs or the
+# scripts does not invalidate a layer, and nothing private can be copied into an image by mistake.
+.git/
+.github/
+.claude/
+.vscode/
+.idea/
+.env
+.env.*
+scripts/
+docs/
+data/
+uncommitted/
+*.md
+# The licences of what the images carry: copied into both.
+!THIRD-PARTY.md
+mapslist.txt
+docker-compose.yml
+docker-compose.override.yml
+*.pem
+*.key

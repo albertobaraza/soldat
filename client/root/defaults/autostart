@@ -1,0 +1,4 @@
+#!/bin/bash
+# Copied into the /config volume on first run only, so keep it a stable
+# one-liner: the real logic lives in the image and updates with it.
+exec /usr/local/bin/soldat-client

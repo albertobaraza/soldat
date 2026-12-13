@@ -1,3 +1,19 @@
+# Local environment: the passwords and the player's settings. Never committed, never in the image (.dockerignore).
 .env
+.env.*
+!.env.example
+
+# Local additions to docker-compose.yml, such as a second browser seat (see the README)
+docker-compose.override.yml
+
+# Local data and notes
 data/
+uncommitted/
+*.log
+
+# Editors
 .vscode/
+.idea/
+
+# The play check's one dependency (scripts/play/package.json), installed by scripts/test.sh
+node_modules/

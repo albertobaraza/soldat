@@ -1,61 +1,150 @@
+# A browser seat: the game client on a virtual screen, streamed to one page for
+# one player. `client` below is the first seat; client2 to client4 are the same
+# thing again, each started only when its profile is named in COMPOSE_PROFILES.
+x-seat: &seat
+  # Built here by default (soldat-client:local). SOLDAT_IMAGES and SOLDAT_VERSION
+  # name a published image instead; `./scripts/run.sh` sets them when PREBUILT=true.
+  image: "${SOLDAT_IMAGES:-soldat}-client:${SOLDAT_VERSION:-local}"
+  build:
+    context: .
+    target: client
+  depends_on:
+    server:
+      condition: service_healthy
+  shm_size: 1gb
+  restart: unless-stopped
+
+x-seat-environment: &seat-environment
+  TZ: "${TZ:-Etc/UTC}"
+  # --- Who to join ---
+  SOLDAT_SERVER_HOST: server
+  SOLDAT_SERVER_PORT: "23073"
+  SOLDAT_SERVER_PASSWORD: "${GAME_PASSWORD:-}"
+  # Coming back to the page puts the player on the team they were last on.
+  SOLDAT_REJOIN_TEAM: "${REJOIN_TEAM:-true}"
+
+  # --- Picture: the game renders at a fixed size and the browser scales it ---
+  SELKIES_MANUAL_WIDTH: "${GAME_WIDTH:-1280}"
+  SELKIES_MANUAL_HEIGHT: "${GAME_HEIGHT:-720}"
+  NO_DECOR: "true"
+
+  # --- Kiosk: the page is the game and nothing else (no terminal, no sudo) ---
+  HARDEN_DESKTOP: "true"
+  HARDEN_OPENBOX: "true"
+
+  # --- Access to the browser page ---
+  CUSTOM_USER: "${WEB_USER:-soldat}"
+  PASSWORD: "${WEB_PASSWORD:-}"
+
 services:
-  soldat:
-    build: .
+  # The dedicated game server. Every variable below is an OpenSoldat server
+  # setting, passed through by name.
+  server:
+    image: "${SOLDAT_IMAGES:-soldat}-server:${SOLDAT_VERSION:-local}"
+    build:
+      context: .
+      target: server
+    # The browser seats reach the server over the compose network, so these ports
+    # are only for people joining with the game itself. They listen on this
+    # machine alone unless GAME_BIND says otherwise.
     ports:
-      - "23073:23073/udp"
-      - "23073:23073/tcp"
-      - "23083:23083/tcp"
+      - "${GAME_BIND:-127.0.0.1}:${GAME_PORT:-23073}:23073/udp" # game traffic, for native OpenSoldat clients
+      - "${GAME_BIND:-127.0.0.1}:${GAME_PORT:-23073}:23073/tcp" # admin console (only answers when ADMIN_PASSWORD is set)
+      - "${GAME_BIND:-127.0.0.1}:${FILES_PORT:-23083}:23083/tcp" # map/file downloads
     environment:
       # --- Game rules ---
-      SOLDAT_INI_GAME_GameStyle: "3"             # 0=DM 1=PM 2=TM 3=CTF 4=Rambo 5=Inf 6=HTF
-      SOLDAT_INI_GAME_Capture_Limit: "10"
-      SOLDAT_INI_GAME_Time_Limit: "10"
-      SOLDAT_INI_GAME_Respawn_Time: "180"
-      SOLDAT_INI_GAME_Max_Grenades: "3"
-      SOLDAT_INI_GAME_Friendly_Fire: "0"
-      SOLDAT_INI_GAME_Guns_Collide: "0"
-      SOLDAT_INI_GAME_Loop_Maps: "1"
-      SOLDAT_INI_GAME_Logging: "1"
-      SOLDAT_INI_GAME_Bonus_Frequency: "0"
-      SOLDAT_INI_GAME_NoSniperLine: "1"
-      SOLDAT_INI_GAME_Survival_Mode: "0"
-      SOLDAT_INI_GAME_Realistic_Mode: "0"
+      sv_gamemode: "3" # 0=DM 1=PM 2=TM 3=CTF 4=Rambo 5=Inf 6=HTF
+      sv_ctf_limit: "10" # captures to win a CTF map
+      sv_timelimit: "36000" # ticks per map (60 ticks = 1 second)
+      sv_respawntime: "180" # ticks
+      sv_maxgrenades: "3"
+      sv_friendlyfire: "0"
+      sv_guns_collide: "0"
+      sv_bonus_frequency: "0"
+      sv_sniperline: "0"
+      sv_survivalmode: "0"
+      sv_realisticmode: "0"
 
-      # Enable all weapons (Docker image default only enables Deagles)
-      SOLDAT_INI_GAME_Weapon_1: "1"
-      SOLDAT_INI_GAME_Weapon_2: "1"
-      SOLDAT_INI_GAME_Weapon_3: "1"
-      SOLDAT_INI_GAME_Weapon_4: "1"
-      SOLDAT_INI_GAME_Weapon_5: "1"
-      SOLDAT_INI_GAME_Weapon_6: "1"
-      SOLDAT_INI_GAME_Weapon_7: "1"
-      SOLDAT_INI_GAME_Weapon_8: "1"
-      SOLDAT_INI_GAME_Weapon_9: "1"
-      SOLDAT_INI_GAME_Weapon_10: "1"
-      SOLDAT_INI_GAME_Weapon_11: "1"
-      SOLDAT_INI_GAME_Weapon_12: "1"
-      SOLDAT_INI_GAME_Weapon_13: "1"
-      SOLDAT_INI_GAME_Weapon_14: "1"
+      # --- Bots, so there is always someone to shoot at ---
+      bots_random_alpha: "${BOTS_ALPHA:-2}"
+      bots_random_bravo: "${BOTS_BRAVO:-3}"
+      bots_difficulty: "${BOTS_DIFFICULTY:-100}" # the game's scale: 300=stupid 200=poor 100=normal 50=hard 10=impossible
 
       # --- Network ---
-      SOLDAT_INI_NETWORK_Port: "23073"
-      SOLDAT_INI_NETWORK_Max_Players: "32"
-      SOLDAT_INI_NETWORK_Max_Spectators: "10"
-      SOLDAT_INI_NETWORK_Lobby_Register: "1"
-      SOLDAT_INI_NETWORK_ASE_Register: "1"
-      SOLDAT_INI_NETWORK_Disable_Minimap: "1"
-      SOLDAT_INI_NETWORK_Advanced_Spectate: "1"
-      SOLDAT_INI_NETWORK_Allow_Download: "1"
-      SOLDAT_INI_NETWORK_Vote_Percent: "60"
-      SOLDAT_INI_NETWORK_Max_Ping: "400"
+      net_port: "23073"
+      sv_maxplayers: "24"
+      sv_maxspectators: "10"
+      sv_votepercent: "60"
+      sv_maxping: "400"
+      sv_lobby: "0" # 1 lists the server in the public OpenSoldat lobby
 
-      # Secrets — set these in .env
-      SOLDAT_INI_NETWORK_Server_Name: "${SERVER_NAME:-Soldat Server}"
-      SOLDAT_INI_NETWORK_Admin_Password: "${ADMIN_PASSWORD}"
-      SOLDAT_INI_NETWORK_Game_Password: "${GAME_PASSWORD:-}"
-      SOLDAT_INI_NETWORK_Greeting_Message: "${GREETING:-Welcome}"
-
+      # --- Identity and secrets: set these in .env ---
+      sv_hostname: "${SERVER_NAME:-Soldat Server}"
+      sv_adminpassword: "${ADMIN_PASSWORD:-}"
+      sv_password: "${GAME_PASSWORD:-}"
+      sv_greeting: "${GREETING:-Welcome}"
     volumes:
+      - soldat_data:/data
       - ./mapslist.txt:/soldat/mapslist.txt:ro
-
+    # The server only flushes its console line by line when it has a terminal;
+    # without one, `docker compose logs` lags minutes behind the game.
+    tty: true
     restart: unless-stopped
+
+  # The first browser seat. Any OpenSoldat client setting can go in its
+  # environment by name (cl_*, r_*, ui_*, snd_*).
+  client:
+    <<: *seat
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000" # HTTP, fine on localhost
+      - "${WEB_BIND:-127.0.0.1}:${WEB_HTTPS_PORT:-3001}:3001" # HTTPS, for other machines
+    environment:
+      <<: *seat-environment
+      cl_player_name: "${PLAYER_NAME:-Soldier}"
+    volumes:
+      - soldat_client:/config
+
+  # More seats, one per extra player: COMPOSE_PROFILES=seat2 (or seat2,seat3,...)
+  # in .env starts them. Each has its own page, name and settings volume.
+  client2:
+    <<: *seat
+    profiles: [seat2]
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${SEAT2_PORT:-3010}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${SEAT2_HTTPS_PORT:-3011}:3001"
+    environment:
+      <<: *seat-environment
+      cl_player_name: "${SEAT2_NAME:-Soldier2}"
+    volumes:
+      - soldat_client2:/config
+
+  client3:
+    <<: *seat
+    profiles: [seat3]
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${SEAT3_PORT:-3020}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${SEAT3_HTTPS_PORT:-3021}:3001"
+    environment:
+      <<: *seat-environment
+      cl_player_name: "${SEAT3_NAME:-Soldier3}"
+    volumes:
+      - soldat_client3:/config
+
+  client4:
+    <<: *seat
+    profiles: [seat4]
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${SEAT4_PORT:-3030}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${SEAT4_HTTPS_PORT:-3031}:3001"
+    environment:
+      <<: *seat-environment
+      cl_player_name: "${SEAT4_NAME:-Soldier4}"
+    volumes:
+      - soldat_client4:/config
+
+volumes:
+  soldat_data:
+  soldat_client:
+  soldat_client2:
+  soldat_client3:
+  soldat_client4:
