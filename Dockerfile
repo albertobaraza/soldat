@@ -53,7 +53,7 @@ ENTRYPOINT ["/usr/local/bin/soldat-server"]
 # ---------------------------------------------------------------------------
 # Pinned by digest: the tag moves, the base changes often and without release
 # notes, and this stage edits its web page. Dependabot proposes the new digest.
-FROM ghcr.io/linuxserver/baseimage-selkies:debiantrixie@sha256:eb20152fcf002a3dcbe1af86277b42af9c03d6fad31d03666dac63ec793b4103 AS client
+FROM ghcr.io/linuxserver/baseimage-selkies:debiantrixie@sha256:6a79ef677c8d6e16fd6513bff6eb7d6069075171c4cf5bac22b76b7b907746b3 AS client
 COPY --from=game /game/ /opt/soldat/
 COPY client/root/ /
 COPY THIRD-PARTY.md /opt/soldat/THIRD-PARTY.md
