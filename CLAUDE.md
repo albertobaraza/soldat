@@ -143,11 +143,15 @@ sound or fullscreen feel right: after a change to how the game is played through
 ## Conventions
 
 The `commit` skill commits and pushes the feature branch, the `changelog` skill writes the release entry and bumps
-`VERSION`, and the `pr` skill rebases onto `master` if needed, runs `changelog` when CI would ask for it, runs CI's
-checks locally and opens or refreshes the pull request. They stop only for an **anomaly**, listed in
-`.claude/skills/commit/SKILL.md`. Claude never pushes to `master` or from a branch that tracks it, never force-pushes
-(bar `--force-with-lease` right after that rebase), never skips hooks, never amends a pushed commit, and never merges
-a pull request: merging is the owner's.
+`VERSION`, and the `pr` skill rebases onto `master` if needed, runs `changelog` when CI would ask for it, runs the
+local gate (CI's checks, run locally) and opens or refreshes the pull request. They stop only for an **anomaly**, listed in `.claude/skills/commit/SKILL.md`. Claude never pushes to `master` or from a branch
+that tracks it, never force-pushes (bar `--force-with-lease` right after that rebase), never skips hooks, never
+amends a pushed commit, and merges a pull request (a merge releases, in public) only through the `merge` skill, when
+the owner asks for it in the session.
+
+**The generic skills** (`commit`, `changelog`, `pr`, `merge`) are the same file in every repo, copied from
+[albertorga/claude](https://github.com/albertorga/claude): change them there, never here. What is this repo's own (how its
+version is set, the local gate, what a merge starts) is in [`.claude/repo.md`](.claude/repo.md).
 
 **A branch is a batch, and its CI runs once.** CI runs on every pull request event and builds two images each time; a
 push to a branch with no pull request runs nothing. So several tasks go on one branch, each in its own commits (ending
